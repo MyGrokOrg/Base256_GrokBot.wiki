@@ -1,6 +1,6 @@
 # Base256
 
-**Base256** is a header-only C++23 library implementing **IEEE 754 binary256** (octuple-precision) floating point: real 256-bit software arithmetic, not a `double` wrapper. Current version: **4.19.0** (per `CMakeLists.txt` / `CHANGELOG.md`).
+**Base256** is a header-only C++23 library implementing **IEEE 754 binary256** (octuple-precision) floating point: real 256-bit software arithmetic, not a `double` wrapper. Current version: **4.20.0** (per `CMakeLists.txt` / `CHANGELOG.md`).
 
 | Field | Width |
 |---|---|
@@ -10,7 +10,7 @@
 | Precision | 237 bits (~71 decimal digits) |
 
 ## Purpose
-Provide a correctly rounded binary256 type (`base256::float256`) with all five IEEE rounding modes, exception flags, IEEE specials, conversions/I/O, elementary functions and C++17-style special functions, verified against GNU MPFR and mpmath.
+Provide a correctly rounded binary256 type (`base256::float256`) with all five IEEE rounding modes, exception flags, IEEE specials, conversions/I/O, elementary functions, C++17 special functions and common extras (exponential/trigonometric integrals, digamma/polygamma, Airy, Lambert W, inverse erf, Dawson, Fresnel, dilog/polylog, Dirichlet eta), verified against GNU MPFR and mpmath.
 
 ## Quick start
 ```bash

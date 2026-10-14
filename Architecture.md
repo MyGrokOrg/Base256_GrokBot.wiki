@@ -10,7 +10,9 @@ include/base256/
   math.hpp              elementary functions (exp, log, pow, trig, hyperbolics, cbrt, erf/erfc, ...)
   extra_math.hpp        gamma (tgamma/lgamma), sincos, IEEE remquo
   special_math.hpp      Bessel, beta/ibeta, riemann/hurwitz zeta, incomplete gamma, elliptic integrals
-  special_math_ext.hpp  orthogonal polynomials (legendre, laguerre, hermite, ...), expint (Ei, E_n)
+  special_math_ext.hpp  rest of C++17 special math (orthogonal polynomials, expint) + extras: Si/Ci/Shi/Chi, li,
+                        digamma/polygamma, lbeta, gamma ratios, Airy, Lambert W, erf_inv, Dawson, Fresnel,
+                        dilog, polylog, dirichlet_eta, bernoulli_b2n
   detail/uint.hpp       256/512-bit unsigned integers (little-endian 64-bit limbs; __int128 fast path on GCC/Clang)
   detail/bigint.hpp     arbitrary-precision uint for decimal <-> binary conversion (runtime only)
   detail/dd.hpp         double-float256 ("dd", ~474 bits) internal arithmetic

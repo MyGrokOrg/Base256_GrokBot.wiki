@@ -31,7 +31,52 @@ Modes: `to_nearest_even` (default), `to_nearest_away`, `toward_zero`, `upward`, 
 ## Functions
 - Elementary: `exp`, `log`, `pow`, `sin/cos/tan`, inverse trig, hyperbolics, `cbrt`, `erf/erfc`, `tgamma/lgamma`, `sincos`, `remquo`, `hypot`, `fmod`, `remainder`, rounding functions, `nextafter` etc.
 - Special (`special_math.hpp`): `cyl_bessel_j/i/k`, `cyl_neumann`, `sph_bessel`, `sph_neumann`, `jn/yn`, `beta`, `ibeta/ibetac`, `riemann_zeta`, `hurwitz_zeta`, `tgamma_lower/upper`, `gamma_p/q`, `comp_ellint_1/2/3`, `ellint_1/2/3`.
-- Extended (`special_math_ext.hpp`): `legendre`, `assoc_legendre`, `sph_legendre`, `laguerre`, `assoc_laguerre`, `hermite`, `expint`.
+- Extended (`special_math_ext.hpp`, 4.20.0): `legendre`, `assoc_legendre`, `sph_legendre`, `laguerre`, `assoc_laguerre`, `hermite`, `expint` (Ei and E_n), `sinint`, `cosint`, `sinhint`, `coshint`, `logint`, `digamma`, `trigamma`, `polygamma`, `lbeta`, `tgamma_ratio`, `tgamma_delta_ratio`, `airy_ai`, `airy_bi`, `airy_ai_prime`, `airy_bi_prime`, `lambert_w0`, `lambert_wm1`, `erf_inv`, `erfc_inv`, `dawson`, `fresnel_s`, `fresnel_c`, `dilog`, `polylog(n, x)` (integer n), `dirichlet_eta`, `bernoulli_b2n`. See the table below.
+
+## Special-function accuracy (from README)
+
+**Measured accuracy.** In every case below, the round-to-nearest result was the correctly rounded value (at most 0.5 ulp). The directed modes were checked against MPFR wherever MPFR has the function: the error is at most 1 ulp, the direction is correct and the flags are exact.
+
+| Function | Reference | Ranges checked (cases) | Max error |
+|---|---|---|---|
+| `jn`, `yn`, `cyl_bessel_j`, `cyl_neumann` (integer ν) | MPFR `jn`/`yn`, all 5 modes | n ∈ [−40, 40], \|x\| ∈ [2^-12, 2^9]; ν ∈ [0, 30], x ∈ [2^-4, 2^11] (1500 each) | 0.5 ulp RN, 1 ulp directed |
+| `cyl_bessel_j/i/k`, `cyl_neumann` (real ν) | mpmath, 700 bits | ν ∈ [0, 1000], x ∈ [2^-400, 2^200], incl. ν ≥ x, ν within 2^-20…2^-200 of an integer (200 per range, 26 ranges) | 0.5 ulp |
+| `sph_bessel`, `sph_neumann` | mpmath | n ≤ 20, x ≤ 50 | 0.5 ulp |
+| `beta` | MPFR `beta`, all modes; mpmath | x, y ∈ [2^-200, 2^60] | 0.5 ulp RN, 1 ulp directed |
+| `ibeta`, `ibetac` | mpmath at 2000 bits | a, b ∈ [2^-60, 5000], x ∈ [2^-60, 1] | 0.5 ulp |
+| `riemann_zeta` | MPFR `zeta`, all modes; mpmath | \|x\| ∈ [2^-300, 2^14], x within 2^-236 of 1, near the trivial zeros | 0.5 ulp RN, 1 ulp directed |
+| `hurwitz_zeta` | mpmath at 3000 bits | s ∈ [−2000, 3000], a ∈ [2^-20, 2^300], s within 0.01 of 1 (100 per range, 8 ranges) | 0.5 ulp |
+| `tgamma_lower/upper`, `gamma_p/q` | MPFR `gamma_inc` (Γ(a) at up to ~5000 bits), all modes; mpmath | a ∈ [2^-200, 3000], x ∈ [2^-12, 2^9] | 0.5 ulp RN, 1 ulp directed |
+| `comp_ellint_1/2/3`, `ellint_1/2/3` | mpmath | \|k\| ≤ 1 (incl. 0.999…1), ν ∈ [−10, 1), \|φ\| ≤ 100 | 0.5 ulp |
+
+Over 1500 cases × 5 modes per MPFR-checked function, no result was misrounded. mpmath has no binary256 rounding modes, so the mpmath-only functions were checked in round-to-nearest. Their directed modes are covered by the reference values in `tests/test_special_math.cpp`. As with the elementary functions, these results are measured, not guaranteed.
+
+## More special functions (4.20.0, `special_math_ext.hpp`)
+
+`special_math_ext.hpp` (also included by `base256.hpp`) adds the rest of C++17 special math and the common extras. They work the same way: dd evaluation, one rounding in the current mode, IEEE flags, NaN propagation, domain errors give NaN with `invalid`, poles give ±∞ with `divbyzero`. In `sf_check` against mpmath at 1500–2000 bits, every function below rounded correctly in round-to-nearest (max 0.5 ulp, 0 misroundings, 60–300 cases per range). Where MPFR has the function, `mpfr_ulp` also checked all five modes: ≤ 1 ulp directed, correct direction, exact flags. Cost is ns/call from `base256_bench` over the range shown.
+
+| Function | Domain / limits | Method | Reference | Cost |
+|---|---|---|---|---:|
+| `legendre(l, x)`, `assoc_legendre(l, m, x)`, `sph_legendre(l, m, θ)` | P_l any real x (C++17 asks \|x\| ≤ 1); P_l^m \|x\| ≤ 1, no Condon–Shortley phase; m > l → 0 | three-term recurrence in dd, rescaled; exact dyadic results and ties are detected | MPFR recurrence for P_l, all modes; mpmath for all | 27 µs (l = 20), 34 µs |
+| `laguerre(n, x)`, `assoc_laguerre(n, m, x)`, `hermite(n, x)` | any real x (C++17 asks x ≥ 0 for Laguerre) | recurrence | MPFR recurrence for L_n, H_n, all modes; mpmath | 41 µs (n = 30), 18 µs |
+| `expint(x)` (Ei), `expint(n, x)` (E_n) | Ei: x ≠ 0 (Ei(0) = −∞ pole); E_n: x ≥ 0, x = 0 a pole for n ≤ 1 | series, Wallis CF, asymptotic from x = 360 | MPFR `eint`, all modes; mpmath | 324 µs, 350 µs |
+| `sinint`, `cosint`, `sinhint`, `coshint` | Si, Shi any x; Ci, Chi x ≥ 0 (0 is a pole); Shi/Chi overflow above ≈ 181705 | series below 80, complex CF of E1(ix), asymptotic from 360 | mpmath | 300–330 µs |
+| `logint(x)` | x ≥ 0, li(1) = −∞ pole | Ei(ln x) with ln x kept in dd | MPFR `li`, all modes | 168 µs |
+| `digamma(x)` | any x; ±0 poles, negative integers domain errors | shift to x ≥ 60 + asymptotic; reflection for x < 0 | MPFR `digamma`, all modes; mpmath | 157 µs |
+| `polygamma(n, x)`, `trigamma(x)` | x > 0 for n ≥ 1 (x ≤ 0 is not provided) | (−1)^{n+1} n! ζ(n+1, x) | mpmath | 1.2–1.3 ms |
+| `lbeta(a, b)` | a, b > 0 | ln of the scaled B; lnΓ sums above 65536 | ln of MPFR lngamma at 3000 bits, all modes | 127 µs |
+| `tgamma_ratio(a, b)`, `tgamma_delta_ratio(a, δ)` | a, b (a + δ) > 0; correctly rounded while lnΓ < ~2^200 | scaled Γ quotient below 2^20, exp(lnΓ − lnΓ) above | mpmath | 73 µs |
+| `airy_ai`, `airy_bi`, `airy_ai_prime`, `airy_bi_prime` | any x; Ai, Ai' underflow and Bi, Bi' overflow near x ≈ 4960; below about −2^110 the phase is only good to ~2^-474·ζ | Maclaurin series; Steed K_{1/3} (dd argument) for Ai with x in 11–16; asymptotic from ζ = 104 (x > 0) and 110 (x < 0) | MPFR `ai`, all modes; mpmath | 590–730 µs |
+| `lambert_w0`, `lambert_wm1` | W0: x ≥ −1/e; W−1: −1/e ≤ x < 0 (−0 → −∞ pole) | branch-point series or log guess; Halley / Newton in dd | mpmath | 91 µs, 104 µs |
+| `erf_inv`, `erfc_inv` | (−1, 1) and (0, 2); ±1 / 0, 2 are poles; erfc_inv down to the smallest subnormal | second-order Newton steps on the exact-argument dd erf/erfc | mpmath | 120 µs |
+| `dawson(x)` | any x | positive erfi series below 16, asymptotic above | mpmath | 290 µs |
+| `fresnel_s`, `fresnel_c` | any x (normalised: ∫ sin(πt²/2)) | series below 4.5; complex erfc CF; asymptotic from 12, phase πx²/2 reduced exactly | mpmath | 350 µs |
+| `dilog(x)` | x ≤ 1 (x > 1 is complex: domain error) | Bernoulli series in −ln(1−x), reflection and inversion | MPFR `li2`, all modes; mpmath | 70 µs |
+| `polylog(n, x)` | integer n ≥ 0; n ≤ 1: x < 1; n ≥ 3: \|x\| ≤ 1 only | power series; ζ-series in ln x near 1; duplication for x < −1/2 | mpmath | 0.9 ms (n = 3) |
+| `dirichlet_eta(s)` | any real s; overflows below −30000 | (1 − 2^{1−s}) ζ(s), the factor via expm1 (no loss at s = 1) | mpmath | 497 µs |
+| `bernoulli_b2n(n)` | B_2n, overflows from n = 13704 | MPFR B_2k/(2k)! table (k ≤ 140), else 2(2n)! ζ(2n)/(2π)^{2n} | mpmath | — |
+
+Not provided: Euler numbers, polylog for non-integer order or \|x\| > 1 with n ≥ 3, polygamma at x ≤ 0.
 
 See `examples/` and the README sections "NaN rules", "IEEE 754 conformance", "Elementary function accuracy", "Special functions" and "Performance" for details.
 
