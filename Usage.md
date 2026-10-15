@@ -89,7 +89,10 @@ Over 1500 cases × 5 modes per MPFR-checked function, no result was misrounded. 
   | `format(fixed, 0)` (78,913 digits) | x·2^262140 | 119 ms | 40.2 ms | 2.95× |
   | `to_string` | x ∈ [1, 2) | 4.21 µs | 4.39 µs | 0.96× |
 
-  **Note:** ordinary `to_string` for x in [1, 2) (decimal exponent 0, the exact path in both versions) is 4% slower. That is larger than the spread of the three runs (4.1–4.2 vs 4.3–4.5 µs), and the cause hasn't been investigated yet.
+  **The last row's 4% is benchmark noise, not a slowdown** (investigated in 66c7040; no code change). That row is ordinary `to_string` for x in [1, 2), decimal exponent 0, the exact path in both versions.
+  - Callgrind over 2000 calls (g++-14 `-O3`) counts 132,814,701 instructions for 7da2567 and 131,141,095 for 4.24.0 (−1.3%), with identical malloc/free costs (7,664,080 / 11,774,000 Ir). The only extra work on this path is one early-out comparison (|k| < 160) in `dec_floor_scaled` and in the shortest search, plus an empty vector that never allocates.
+  - Re-measured: the full item list (median of 3 interleaved pinned runs) gave 4.62 µs (4.51–4.71) vs 5.00 µs (4.52–5.08), overlapping. Ten interleaved runs of this item alone gave medians of 4.51 µs (4.44–5.10) vs 4.55 µs (4.42–5.19), +1.0%. Outliers near 5.1 µs occur in both versions on the shared box. A standalone loop gave 4.00–4.33 vs 4.06–4.26 µs.
+  - Output re-checked on 9f9d15a: `test_format` passes, and the 800-value side-by-side against 7da2567 is still identical.
 - **Fix: `hurwitz_zeta` reflection path** (eaa8a08). For s ≤ −89, σ = 1 − s was formed in float256 and treated as exact, but it needs 238 bits when |s| + 1 crosses a power of two and the last bit of s is set (s in (−128, −127], (−256, −255], …). σ is now exact. Found by the 4.24.0 checks (`hz_vneg`, `modes`, 20 cases, seed 2, `SF_RANGE_SEED=1`): s ≈ −127.2338, a ≈ 3.7189 was misrounded in all 5 modes on 7da2567, 648 ulp in round to nearest. That value is now a unit test.
 
 **Fixed in 4.24.0 (92396d0, 822710b):**
