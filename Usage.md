@@ -61,10 +61,41 @@ Over 1500 cases × 5 modes per MPFR-checked function, no result was misrounded. 
 - **Airy Ai, Ai′, Bi, Bi′ for x < −2^93** reduce the phase ζ = (2/3)|x|^{3/2} modulo π/2 exactly in multiprecision. sf_check `ai_huge`, `aip_huge`, `bi_huge`, `bip_huge` (x = −2^[94, 3000]): round-to-nearest 20 cases each, seed 1, max 0.453 / 0.484 / 0.463 / 0.5 ulp, 0 misrounded; `modes` 8 cases each, seed 5, 0 misrounded, 0 flag errors (max directed 0.997 / 0.976 / 0.965 / 0.831 ulp). `ai_vhuge` (x = −2^[3000, 12000]): round-to-nearest 4 cases, seed 4, max 0.494 ulp, 0 misrounded.
 - **Deep Airy checks:** sf_check ranges `ai_deep`, `aip_deep`, `bi_deep`, `bip_deep` cover x = −2^[12000, 175000]. mpmath's `airyai` is far too slow there (over 10 minutes per point at −2^20000), so the reference is an mpmath implementation of the DLMF 9.7.9–9.7.12 asymptotic series with ζ reduced mod 2π at 1.5·log2|x| + 900 bits; it agrees with `mp.airyai` to about 2^-897 relative in 16 spot checks at −2^95…−2^3000. Round-to-nearest 40 cases each, seed 1, max 0.5 / 0.481 / 0.493 / 0.467 ulp, 0 misrounded; `modes` 20 cases each, seed 2, 0 misrounded, 0 flag errors (max directed 0.932 / 0.992 / 0.996 / 1 ulp).
 
-**Fixed after 4.23.0 (CHANGELOG "Unreleased", 92396d0 and 822710b):**
+**New in 4.24.0 (from CHANGELOG.md and README "Performance"):**
+- **Faster `polygamma`, `trigamma` and `hurwitz_zeta` at integer s** (75095b8). For x < 0, the multiprecision Euler–Maclaurin path now raises (a + k) to the integer power −s by binary powering and one division instead of exp(−s·log), which took 90% of the time. The Bernoulli quotients B_2k/(2k)! are cached, with bit-identical results. For x > 0, and for `hurwitz_zeta` with an integer s in [2, 512], the direct terms use binary powering instead of a log and exp per term. `hurwitz_zeta` at non-integer s and `digamma` are unchanged.
+- **Decimal output at the extreme exponents about 1000× faster** (76f07bb). For |k| ≥ 160, `to_string`, `format`, `to_chars`, `std::format` and `operator<<` use a 640-bit lower bound of 5^|k| and fall back to the unchanged exact path only when that bound can't decide the digits. Long `fixed` output is about 3× faster from a faster integer-to-decimal split. Output is unchanged: 800 random values in all 5 modes printed identical strings and flags against 7da2567.
+- **Timings** (`base256_bench`, g++-14 14.2.0 `-O3`, one pinned core on the shared 8-core box, 64 arguments, median of 3 runs, 7da2567 vs 4.24.0):
+
+  | Function | Arguments | 4.23.0 (7da2567) | 4.24.0 | Speedup |
+  |---|---|---:|---:|---:|
+  | `polygamma(1, x)` | x ∈ [−50, −0.1] | 11.4 ms | 465 µs | 24.5× |
+  | `polygamma(2, x)` | same | 11.0 ms | 486 µs | 22.7× |
+  | `polygamma(3, x)` | same | 10.6 ms | 501 µs | 21.2× |
+  | `polygamma(10, x)` | x ∈ [−20, −0.1] | 12.7 ms | 615 µs | 20.6× |
+  | `polygamma(3, x)` | x ∈ [0.1, 50] | 1.20 ms | 270 µs | 4.5× |
+  | `trigamma` | x ∈ [0.1, 50] | 1.24 ms | 255 µs | 4.9× |
+  | `hurwitz_zeta(3, a)` | a ∈ [0.1, 50] | 1.12 ms | 266 µs | 4.2× |
+  | `hurwitz_zeta` | s ∈ [1.1, 51], a ∈ [0.1, 50] | 1.63 ms | 1.67 ms | 1.0× |
+  | `hurwitz_zeta` | s ∈ [2, 4], a ∈ [0.4, 0.8] | 1.74 ms | 1.70 ms | 1.0× |
+  | `hurwitz_zeta` | s ∈ [−20, 0.9], a ∈ [0.5, 21.4] | 1.21 ms | 1.21 ms | 1.0× |
+  | `digamma` | x ∈ [−20, 50] | 145 µs | 144 µs | 1.0× |
+  | `riemann_zeta` | x ∈ [−20, 40] | 443 µs | 429 µs | 1.0× |
+  | `to_string` | x·2^262140, x ∈ [1, 2) | 31.4 ms | 34.3 µs | 914× |
+  | `to_string` | x·2^-262370 (subnormal) | 31.8 ms | 30.5 µs | 1044× |
+  | `to_string` | x·2^-262000 | 31.6 ms | 31.5 µs | 1003× |
+  | `format(scientific, 75)` | x·2^262140 | 10.2 ms | 5.37 µs | 1906× |
+  | `format(scientific, 75)` | x·2^-262370 | 10.1 ms | 4.41 µs | 2279× |
+  | `to_chars` (shortest, general) | x·2^262140 | 31.3 ms | 34.8 µs | 898× |
+  | `format(fixed, 0)` (78,913 digits) | x·2^262140 | 119 ms | 40.2 ms | 2.95× |
+  | `to_string` | x ∈ [1, 2) | 4.21 µs | 4.39 µs | 0.96× |
+
+  **Note:** ordinary `to_string` for x in [1, 2) (decimal exponent 0, the exact path in both versions) is 4% slower. That is larger than the spread of the three runs (4.1–4.2 vs 4.3–4.5 µs), and the cause hasn't been investigated yet.
+- **Fix: `hurwitz_zeta` reflection path** (eaa8a08). For s ≤ −89, σ = 1 − s was formed in float256 and treated as exact, but it needs 238 bits when |s| + 1 crosses a power of two and the last bit of s is set (s in (−128, −127], (−256, −255], …). σ is now exact. Found by the 4.24.0 checks (`hz_vneg`, `modes`, 20 cases, seed 2, `SF_RANGE_SEED=1`): s ≈ −127.2338, a ≈ 3.7189 was misrounded in all 5 modes on 7da2567, 648 ulp in round to nearest. That value is now a unit test.
+
+**Fixed in 4.24.0 (92396d0, 822710b):**
 - **Bessel for tiny x in the directed modes.** `cyl_bessel_j` and `cyl_bessel_i` for integer ν in [1, 60], and `sph_bessel` for n ≥ 1, could be misrounded in RZ, RU and RD when |x| is tiny (ilogb(x) < −120) and the leading series term x^n/(2^n·n!) or x^n/(2n+1)!! is exactly a binary256 value or a midpoint. The double-double error (about 2^-470 relative) could land on the wrong side, while the true correction is far smaller. The leading term is now computed exactly in integer arithmetic, and when it is exact the sign of the correction decides the rounding; otherwise the old path is used. Positive x was affected too.
 - The nightly fuzz job found it: seed 4231, 60 cases, ν = 1, in `j_negtiny` (x = −0x12034c7600acf127375e26516800b3db8d1a974c0da8e4f2c819bdaa67a1p-544) and `i_negtiny` (x = −0x1f233670154885dd2484d28a4a786e867215466c1bf042628e6fb27d05f7p-635), each misrounded in RZ, RU and RD. Both ranges now give 0 misrounded and 0 flag errors.
-- New ranges `j_tinyex`, `i_tinyex`, `sph_tinyex` (ν or n in [1, 8], x = ±m·2^-k, m odd with at most 6 bits, k in [125, 600]). Before the fix, `modes` 40 cases, seed 1: `j_tinyex` 18 misrounded, `i_tinyex` 12. After: round-to-nearest 40 cases, seed 1, max 0.47 / 0.40 / 0.486 ulp, all correctly rounded; `modes` 20 cases, seed 2, 0 misrounded and 0 flag errors for these three and for `j_negtiny`, `i_negtiny`, `sph_jneg`, `j_tinyx` and `sph_j` (worst directed 1 ulp).
+- New ranges `j_tinyex`, `i_tinyex`, `sph_tinyex` (ν or n in [1, 8], x = ±m·2^-k, m odd with at most 6 bits, k in [125, 600]). Before the fix, `modes` (all 5 rounding modes) 40 cases, seed 1: `j_tinyex` 18 misrounded, `i_tinyex` 12, `sph_tinyex` 0; with `SF_RANGE_SEED=1`, 24, 30 and 6, with 0 flag errors in every run. After the fix, both runs give 0 misrounded and 0 flag errors. After: round-to-nearest 40 cases, seed 1, max 0.47 / 0.40 / 0.486 ulp, all correctly rounded; `modes` 20 cases, seed 2, 0 misrounded and 0 flag errors for these three and for `j_negtiny`, `i_negtiny`, `sph_jneg`, `j_tinyx` and `sph_j` (worst directed 1 ulp).
 
 **New in 4.23.0 (from CHANGELOG.md):**
 - **Airy for every negative finite x.** Before 4.23.0, results past about −2^175000 were wrong because the 2/π table ran out. The new `detail/two_over_pi_ext.hpp` continues the table to 6176 words (395264 bits), so Ai, Ai′, Bi and Bi′ are correctly rounded down to the most negative finite value. Past the table the functions would return NaN with `invalid`, but no finite binary256 x reaches that. Cost: headers grew by 50,614 bytes in total, 49,779 of them in the table file (784,705 total), and compiling a file that only includes `base256.hpp` (g++-14 -O2, mean of 8) went from 0.956 s to 0.980 s. New ranges `ai_full`, `aip_full`, `bi_full`, `bip_full` (x = −2^[175000, 262144]): round-to-nearest 40 cases each, seed 1, max 0.497 / 0.498 / 0.47 / 0.491 ulp, 0 misrounded; `modes` 20 cases each, seed 2, 0 misrounded, 0 flag errors (max directed 0.986 / 0.997 / 0.982 / 0.852 ulp).
@@ -83,7 +114,7 @@ Over 1500 cases × 5 modes per MPFR-checked function, no result was misrounded. 
 | `sinint`, `cosint`, `sinhint`, `coshint` | Si, Shi any x; Ci, Chi x ≥ 0 (0 is a pole); Shi/Chi overflow above ≈ 181705 | series below 80, complex CF of E1(ix), asymptotic from 360 | mpmath | 300–330 µs |
 | `logint(x)` | x ≥ 0, li(1) = −∞ pole | Ei(ln x) with ln x kept in dd | MPFR `li`, all modes | 168 µs |
 | `digamma(x)` | any x; ±0 poles, negative integers domain errors | shift to x ≥ 60 + asymptotic; reflection for x < 0 | MPFR `digamma`, all modes; mpmath | 157 µs |
-| `polygamma(n, x)`, `trigamma(x)` | any x (since 4.23.0); poles at 0, −1, −2, …: odd n +∞, even n −∞ at +0, +∞ at −0, domain error at negative integers | (−1)^{n+1} n! ζ(n+1, x); x < 0 by the reflected Hurwitz sum in multiprecision | mpmath | 1.2–1.3 ms (x > 0), ~13 ms (x < 0) |
+| `polygamma(n, x)`, `trigamma(x)` | any x (since 4.23.0); poles at 0, −1, −2, …: odd n +∞, even n −∞ at +0, +∞ at −0, domain error at negative integers | (−1)^{n+1} n! ζ(n+1, x); x < 0 by the reflected Hurwitz sum in multiprecision | mpmath | 0.27 ms (x > 0), 0.47–0.62 ms (x < 0) (4.24.0) |
 | `lbeta(a, b)` | a, b > 0 | ln of the scaled B; lnΓ sums above 65536 | ln of MPFR lngamma at 3000 bits, all modes | 127 µs |
 | `tgamma_ratio(a, b)`, `tgamma_delta_ratio(a, δ)` | a, b (a + δ) > 0; correctly rounded while lnΓ < ~2^200 | scaled Γ quotient below 2^20, exp(lnΓ − lnΓ) above | mpmath | 73 µs |
 | `airy_ai`, `airy_bi`, `airy_ai_prime`, `airy_bi_prime` | any x; Ai, Ai' underflow and Bi, Bi' overflow near x ≈ 4205; below −2^93 the phase is reduced mod π/2 exactly in multiprecision with a 395264-bit 2/π table, so results are correctly rounded for every negative finite x (checked down to −2^262144, the most negative finite value) | Maclaurin series; Steed K_{1/3} (dd argument) for Ai with x in 11–16; asymptotic from ζ = 104 (x > 0) and 110 (x < 0) | MPFR `ai`, all modes; mpmath | 590–730 µs |

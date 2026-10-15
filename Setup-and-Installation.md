@@ -42,3 +42,21 @@ Measured with `tools/compile_time.py` on a shared 8-core dev box, compiler CPU s
 | `igamma` (`tgamma_upper`) | 3.082 | 2.411 |
 
 The headers total 797,147 bytes. The Airy 2/π table in 4.23.0 added 50,614 bytes in total: 49,779 in `detail/two_over_pi_ext.hpp` and 835 in `mp.hpp` and `special_math_ext.hpp`. An earlier include-only measurement (g++-14 -O2 wall, mean of 8) went from 0.956 s to 0.980 s. Γ(a, x) for a ≤ 0 added 4,847 bytes; the `igamma` file went from 2.954 to 3.082 s with g++-14 (+4.3%) and from 2.316 to 2.411 s with clang++-19 (+4.1%), about one standard deviation. The CI job `compile-time` warns when a file or the headers grow by more than 10% over this baseline.
+
+### Compile time in 4.24.0 (from CHANGELOG.md)
+`tools/compile_time.py` against the 4.23.0 baseline (ad368d3), with 0 warnings at the 10% threshold. Headers grew from 797,147 to 812,196 bytes (+1.9%). CPU seconds, ad368d3 → 76f07bb:
+
+| File | CI runner, run 38688772366 (mean of 5) | Dev box (mean of 10) |
+|---|---|---|
+| g++-14 `include_only` | 1.246 → 1.284 (+3.0%) | 0.976 → 1.014 (+3.8%) |
+| g++-14 `arith` | 1.541 → 1.559 (+1.2%) | 1.181 → 1.228 (+4.0%) |
+| g++-14 `math` | 3.278 → 3.320 (+1.3%) | 2.605 → 2.633 (+1.1%) |
+| g++-14 `special` | 6.067 → 6.355 (+4.7%) | 4.912 → 5.236 (+6.6%) |
+| g++-14 `igamma` | 3.528 → 3.567 (+1.1%) | 2.846 → 2.846 (+0.0%) |
+| clang++-19 `include_only` | 1.756 → 1.810 (+3.1%) | 1.119 → 1.174 (+4.9%) |
+| clang++-19 `arith` | 1.736 → 1.766 (+1.7%) | 1.160 → 1.189 (+2.4%) |
+| clang++-19 `math` | 2.957 → 2.993 (+1.2%) | 2.086 → 2.099 (+0.6%) |
+| clang++-19 `special` | 5.249 → 5.527 (+5.3%) | 3.798 → 3.905 (+2.8%) |
+| clang++-19 `igamma` | 3.188 → 3.238 (+1.5%) | 2.265 → 2.279 (+0.6%) |
+
+The dev box's standard deviation is 0.04–0.16 s, so its `include_only` and `arith` changes are about one standard deviation. On the CI runner (sd ≤ 0.05 s), `include_only` is +3% for both compilers; the cause wasn't isolated. The `special` figure includes the Bessel tiny-x fix (92396d0), which on its own (CI run 38676713857, mean of 5) added 3,404 bytes of headers (800,551 vs 797,147) and +2.4% (g++-14, 6.397 vs 6.247 s) and +2.5% (clang++-19, 5.569 vs 5.433 s) to `special`; `include_only` and `igamma` changed by less than 1%.
