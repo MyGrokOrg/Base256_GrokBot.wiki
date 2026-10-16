@@ -1,6 +1,6 @@
 # Base256
 
-**Base256** is a header-only C++23 library implementing **IEEE 754 binary256** (octuple-precision) floating point: real 256-bit software arithmetic, not a `double` wrapper. Current version: **4.24.0** (per `CMakeLists.txt` / `CHANGELOG.md`).
+**Base256** is a header-only C++23 library implementing **IEEE 754 binary256** (octuple-precision) floating point: real 256-bit software arithmetic, not a `double` wrapper. Current version: **4.25.0** (per `CMakeLists.txt` / `CHANGELOG.md`).
 
 | Field | Width |
 |---|---|

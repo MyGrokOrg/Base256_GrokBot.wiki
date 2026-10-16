@@ -29,9 +29,178 @@ Modes: `to_nearest_even` (default), `to_nearest_away`, `toward_zero`, `upward`, 
 `float`/`double`/`long double`/integers, decimal and C99 hex-float; literals `3.14_f256` and `"0.1"_f256` (exactly parsed); `to_string()`, `to_string(n)`, `format`, `to_chars`, `std::format`.
 
 ## Functions
+- Complex (`complex.hpp`, 4.25.0, not included by `base256.hpp`): `base256::complex` with std::complex's interface; see [Complex numbers](#complex-numbers-4250-complexhpp-from-readme-bc53c6b) below.
 - Elementary: `exp`, `log`, `pow`, `sin/cos/tan`, inverse trig, hyperbolics, `cbrt`, `erf/erfc`, `tgamma/lgamma`, `sincos`, `remquo`, `hypot`, `fmod`, `remainder`, rounding functions, `nextafter` etc.
 - Special (`special_math.hpp`): `cyl_bessel_j/i/k`, `cyl_neumann`, `sph_bessel`, `sph_neumann`, `jn/yn`, `beta`, `ibeta/ibetac`, `riemann_zeta`, `hurwitz_zeta`, `tgamma_lower/upper`, `gamma_p/q`, `comp_ellint_1/2/3`, `ellint_1/2/3`.
 - Extended (`special_math_ext.hpp`, 4.20.0): `legendre`, `assoc_legendre`, `sph_legendre`, `laguerre`, `assoc_laguerre`, `hermite`, `expint` (Ei and E_n), `sinint`, `cosint`, `sinhint`, `coshint`, `logint`, `digamma`, `trigamma`, `polygamma`, `lbeta`, `tgamma_ratio`, `tgamma_delta_ratio`, `airy_ai`, `airy_bi`, `airy_ai_prime`, `airy_bi_prime`, `lambert_w0`, `lambert_wm1`, `erf_inv`, `erfc_inv`, `dawson`, `fresnel_s`, `fresnel_c`, `dilog`, `polylog(n, x)` (integer n), `dirichlet_eta`, `bernoulli_b2n`. See the table below.
+
+## Complex numbers (4.25.0, `complex.hpp`; from README, bc53c6b)
+
+```cpp
+#include <base256/complex.hpp>   // not included by base256.hpp (like <complex>)
+using namespace base256::literals;
+
+base256::complex z(1.5_f256, -2_f256), w = 3_f256 + 0.5_i256;
+auto r = base256::exp(z) * w / base256::sqrt(z);   // ADL: exp(z), log(z), pow(z, w), ...
+std::cout << r << '\n' << std::format("{:.20e}", r) << '\n';
+```
+
+`base256::complex` is its own class, not a `std::complex<float256>` specialization. The standard leaves `std::complex<T>` unspecified for any `T` other than `float`, `double` and `long double` ([complex.numbers.general]), and a program may not add overloads such as `std::exp(std::complex<float256>)` to namespace `std`. A specialization would therefore have to rely on what a particular standard library happens to do in its generic `std::complex<T>` code (naive multiplication, `hypot`/`atan2`-based functions, no Annex G handling, no rounding-mode control). The class keeps std::complex's interface and names, finds its functions by ADL (`exp(z)` works unqualified), and converts explicitly to and from `std::complex<float/double/long double>`.
+
+### Interface
+
+| | |
+|---|---|
+| `complex(float256 re = 0, float256 im = 0)` | `constexpr`. Copy/assign are trivial. `value_type` is `float256`. |
+| `explicit complex(const std::complex<T>&)`, `explicit operator std::complex<T>()` | `T` = `float`, `double`, `long double`. From std: exact. To std: each part rounded in the current mode. |
+| `real()`, `imag()`, `real(v)`, `imag(v)`; free `real(z)`, `imag(z)` | `constexpr`, exact. |
+| `z = v`, `z += v`, `z -= v`, `z *= v`, `z /= v` (v `float256` or `complex`) | As the binary operators below. |
+| `+z`, `-z`, `z + w`, `z - w`, `z + x`, `x + z`, `z - x`, `x - z` | `constexpr`. One float256 addition per part. `x − (u + iv) = (x − u) − iv` (Annex G: the imaginary part is negated, not `0 − v`). |
+| `z * x`, `x * z`, `z / x` | `constexpr`. One float256 operation per part. |
+| `z * w`, `z / w`, `x / w` | Each part correctly rounded from the exact `ac − bd`, `ad + bc`, `(ac + bd)/(c² + d²)`, `(bc − ad)/(c² + d²)`. Non-finite operands: the Annex G G.5.1 algorithms (`_Cmultd`, `_Cdivd`). |
+| `z == w`, `z == x` | `constexpr`, componentwise IEEE `==` (`+0 == −0`, NaN unequal). `!=` is rewritten from it. |
+| `abs`, `norm`, `arg` | `float256`. `norm` = x² + y² and `abs` = √(x² + y²), correctly rounded from the exact sum. `arg` = `atan2(y, x)` (the real function). |
+| `conj`, `proj` | `constexpr`, exact. `proj` maps any infinite part to `+∞ + i·copysign(0, Im z)`. |
+| `polar(ρ, θ = 0)` | ρ cos θ + iρ sin θ, each part correctly rounded. NaN ρ or θ: NaN + iNaN; θ = ±∞: NaN + iNaN with `invalid`; θ = ±0: ρ ± i0. |
+| `exp`, `log`, `log10`, `sqrt`, `pow(z, w)`, `pow(z, x)`, `pow(x, w)` | Principal branches, cuts along the negative real axis (`log`, `log10`, `sqrt`, `pow` in z). |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan` | `sin z = −i sinh(iz)`, `cos z = cosh(iz)`, `tan z = −i tanh(iz)`, `asin z = −i asinh(iz)`, `atan z = −i atanh(iz)`, as C defines them. `asin`, `acos`: cuts (−∞, −1) and (1, ∞); `atan`: (−i∞, −i) and (i, i∞). |
+| `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` | Annex G `csinh` … `catanh`. `asinh`: cuts (−i∞, −i), (i, i∞); `acosh`: (−∞, 1), Re ≥ 0; `atanh`: (−∞, −1), (1, ∞). |
+| `os << z` | `(re,im)`, each part as float256's `operator<<` writes it (shortest round-trip), e.g. `(1.5e+0,-2e+0)`. A field width applies to the whole string. |
+| `is >> z` | Reads `re`, `(re)` or `(re,im)`; each part is any float256 literal (decimal, hex, `inf`, `nan`), correctly rounded in the current mode. Malformed input sets `failbit`. |
+| `std::format("{:spec}", z)` | `(re,im)`. `spec` is float256's (`[[fill]align][sign][#][width][.precision][type]`): sign, `#`, precision and type apply to each part, fill/align/width to the whole (default right-aligned). The `0` flag is rejected (`format_error`). |
+| `2.5_i256`, `"0.1"_i256` | `complex(0, 2.5)`, in `base256::literals`, parsed with correct rounding. |
+
+Only construction, access, `conj`, `proj`, `==` and the operators with one real operand (and `+`, `−` between complex values) are `constexpr`; `z * w`, `z / w` and every function run at run time. Everything honors the per-thread float256 rounding mode and flags (`base256::fenv`).
+
+### Rounding and flags
+
+Every part of every result is rounded once, in the current rounding mode, from the exact value (or from an approximation known to be on the right side of every rounding boundary), and the IEEE flags are those of that rounding: `inexact` iff a returned part differs from the exact value, `overflow`/`underflow` per part with tininess after rounding (underflow only when also inexact). Overflow gives ±∞, or ±`max()` toward zero. A part that is exactly zero by cancellation is +0, or −0 in `downward` mode, as for the IEEE `x − x`. Internal steps record no flags; the caller's flags are kept. A signaling NaN in any input raises `invalid` and is returned quieted.
+
+What is guaranteed, per function:
+
+| Function | Guarantee for each part |
+|---|---|
+| `+`, `−`, scalar `×`, `÷`, `conj`, `proj`, `real`, `imag`, `==` | Correctly rounded (exact where the operation is exact). |
+| `z * w`, `z / w`, `x / w`, `norm`, `abs`, `sqrt` | **Correctly rounded**, all modes, exact flags. Exact arithmetic on the 237-bit significands (BigInt), then one rounding; `abs`, `sqrt` and the quotients decide a value next to a rounding boundary with an exact test (sign of N − B·D, of x² + y² − B², …). |
+| `pow(z, n)`: Im z ≠ 0, w real and integral, \|n\| ≤ 64; `pow(z, 0.5)` | **Correctly rounded**: the exact Gaussian power zⁿ (zⁿ's conjugate over its norm for n < 0, an exact quotient), one rounding; w = 0.5 is `sqrt`. |
+| `exp`, `log` (real part), `log10`, `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan`, `asinh`, `acosh`, `atanh`, `polar`, `pow` (other w) | **Correctly rounded unless the exact part lies within about 2^-2850 (relative) of a rounding boundary without being on it.** Multiprecision evaluation (exp/expm1, log/log1p, sin/cos with Payne–Hanek reduction, atan, sinh/cosh) in a Ziv loop at 300, 360, 720, 1440 and 2880 bits; a part is returned as soon as its error bound excludes every rounding boundary of every mode. A part still undecided at 2880 bits is taken to be exactly on the boundary it is next to. Parts that are exact or have an exactly representable leading term are not left to that rule: zero and real/imaginary axes (below), the Annex G special values, x² + y² = 10ⁿ in `log10` (real part n/2), and arguments with \|x\|, \|y\| < 2^-64 (θ for `polar`, x² + y² − 1 for the real part of `log`), where the part is evaluated as its exact leading Taylor term (z, 1 + z, 1 + z²/2, x·y, t/2 − t²/4, ρ, ρθ) plus the series rest, so its rounding direction is known however small the rest is. |
+| `arg`, the imaginary part of `log`, and the parts below | **The real function's accuracy** (see README "Elementary function accuracy": < 1 ulp, correct direction, no misrounding observed against MPFR, not proven correctly rounded). These parts are computed by the real functions, so that e.g. `exp(complex(x, 0)).real() == exp(x)` and `log(z).imag() == atan2(y, x)` hold exactly: `arg` and Im `log` (`atan2`); on the real axis (y = ±0) `exp`, `sinh`, `cosh`, `tanh`, `sin`, `cos`, `tan`, `asinh`, `asin`, `acos`, `acosh`, `atanh` (\|x\| < 1), `log`, Re `log10`; on the imaginary axis (x = ±0) the same functions except `exp` and `acosh` (`sin(y)`, `cos(y)`, `tan(y)`, `asinh(y)`, `asin(y)`/`acosh(|y|)`, `atan(y)`, `log|y|`); the π multiples of special values and cuts (`atan2` of ±1, ±0); `pow` with real z (Im z = ±0): z > 0 and real w (`pow(x, w)`), z < 0 with integral or half-integral w. |
+| `pow` with \|w\| ≥ 2^4072 | Not guaranteed: the extra precision for w·log z is capped at 4096 bits (`kPowExtraCap`). |
+
+`tools/cx_check.py` checks this against GNU MPC (per-range figures in the CHANGELOG, 4.25.0), and `tests/test_complex.cpp` covers the special values, branch cuts, signed zeros, exact cases, tiny arguments and I/O in all five modes.
+
+### Special values (C Annex G)
+
+Infinities, NaNs and signed zeros follow C17 Annex G (G.5.1 for `*` and `/`, G.6 for the functions), with these choices where Annex G leaves the sign of a result unspecified or permits a flag:
+
+- "may raise invalid" (e.g. `cexp(x + iNaN)`, finite x) is not raised; every "raises" entry is.
+- `exp(−∞ ± i∞)`, `exp(−∞ + iNaN)`: +0 ± i0 with the sign of Im z (of the NaN's sign bit). `exp(+∞ ± i∞)`: +∞ + iNaN, `invalid`; `exp(+∞ + iNaN)`: +∞ + iNaN.
+- `sinh(±0 + i∞)`: ±0 + iNaN, `invalid` (the sign of Re z); `sinh(±∞ + i∞)`, `sinh(±∞ + iNaN)`: ±∞ + iNaN.
+- `cosh(+0 + i∞)`: NaN + i0 (+0), `invalid`; `cosh(+0 + iNaN)`, `cosh(NaN + i0)`: NaN + i0 (+0); `cosh(+∞ + i∞)`: +∞ + iNaN, `invalid`.
+- `tanh(+∞ ± i∞)`, `tanh(+∞ + iNaN)`: 1 ± i0 with the sign of Im z; `tanh(+0 + i∞)` and `tanh(+0 + iNaN)`: +0 + iNaN (with `invalid` for i∞), the C17/C23 rule (DR 471).
+- `sqrt(−∞ + iNaN)`: NaN + i∞ (+∞).
+- `acos(±∞ + iNaN)`: NaN − i∞. `asinh(NaN ± i∞)`: +∞ + iNaN. `atanh(NaN ± i∞)`: +0 ± iπ/2. `acosh(NaN ± i∞)`: +∞ + iNaN.
+- `atanh(±1 ± i0)`: ±∞ ± i0 with `divbyzero`; `log(±0 ± i0)`: −∞ + i·(0 or ±π) with `divbyzero`.
+- `z * w`, `z / w` with infinite or NaN parts: exactly the G.5.1 sample code (`_Cmultd`, `_Cdivd`) in float256 arithmetic, flags included; finite / (0 + i0) is ∞ + i∞ with `divbyzero`, (0 + i0)/(0 + i0) is NaN + iNaN with `invalid`.
+- `pow` (Annex G leaves it implementation-defined): `pow(z, 0)` = 1 + i0 for every z (NaN too); `pow(0, w)` = +0 + i0 for Re w > 0, +∞ + i0 with `divbyzero` for real w < 0, NaN + iNaN with `invalid` otherwise; NaN parts give NaN + iNaN; infinite parts give `exp(w·log z)`. For real z > 0 and real w the imaginary part is the zero w·Im z (the sign of exp(w·log z)); an exactly cancelling part of an integer power is +0 (−0 downward).
+
+### Limits and cost
+
+- Branch cuts are closed on the side the sign of the zero imaginary (or real) part selects, as in C: `log(−1 + i0)` = iπ, `log(−1 − i0)` = −iπ, `sqrt(−4 − i0)` = −2i.
+- The transcendental functions take 6–24× the time of the real function of the same name (`exp` 6.0×, `log` 8.7×, `sin` 6.9×, `asin` 23.6×, `atanh` 20.0×, `pow` 19.2×): at least two multiprecision evaluations per call (300 and 360 bits), more near a rounding boundary. Per-call timings (`base256_bench 1`, g++-14 `-O3 -DNDEBUG`, parts in [−10, 10], pinned, median of 3) are in the CHANGELOG (4.25.0): e.g. `z * w` 683 ns, `z / w` 2.16 µs, `exp` 85 µs, `asin` 364 µs, `pow(z, w)` 429 µs, `pow(z, 5)` 2.74 µs.
+- The exact operations work on BigInts as wide as the exponent difference of the parts (up to ~2^19 bits): with parts x·2^200000 and y·2^-200000 (x, y ∈ [1, 2)), `z * w` took 49 µs, `abs` 99 µs, `sqrt` 37 µs and `z / w` 0.42 ms (CHANGELOG 4.25.0).
+- A part whose magnitude cannot be resolved at 2880 bits (far below its error bound) is returned as zero; no such case is known outside exact cancellation, which the exact-lead evaluations above cover.
+
+### Accuracy against GNU MPC (4.25.0, from CHANGELOG.md)
+`tools/cx_check.py` (69 ranges) with `cx_eval` built from 65dd666's headers (g++-14 `-O2`), `SF_RANGE_SEED=1`. Round to nearest, 40 cases per range, seed 1: 0 misrounded in every range, max error at most 0.5 ulp. `modes` (all 5 modes, exact flags), 20 cases per range, seed 2: 0 misrounded, 0 flag errors and 0 zero-sign errors in every range; the directed-mode maxima are below 1 ulp (a "1" is < 1 rounded to 3 digits). Components whose exact value exceeds the largest finite are excluded from max ulp and counted as "overflowed" (summed over the modes in `modes`). "U(a, b)" is uniform with 237-bit resolution; "±2^[a, b]" is a random 237-bit significand with an exponent uniform in [a, b].
+
+  | range | inputs | RN 40, seed 1: max ulp | `modes` 20, seed 2: max ulp RNE / RNA / RZ / RU / RD |
+  |---|---|---|---|
+  | `mul_gen` | z, w parts U(−10,10) | 0.498 | 0.494 / 0.494 / 0.973 / 0.946 / 0.996 |
+  | `mul_wide` | parts ±2^[−200000,200000] | 0.497 (12 overflowed) | 0.491 / 0.491 / 0.996 / 0.971 / 0.996 (40 overflowed) |
+  | `mul_sub` | parts ±2^[−131180,−131060] (subnormal results) | 0.495 | 0.486 / 0.486 / 0.943 / 0.96 / 0.995 |
+  | `mul_cancel` | ac − bd nearly cancels | 0.477 | 0.484 / 0.484 / 0.975 / 0.919 / 0.975 |
+  | `div_gen` | parts U(−10,10) | 0.5 | 0.476 / 0.476 / 0.94 / 0.999 / 0.975 |
+  | `div_wide` | parts ±2^[−100000,100000] | 0.497 | 0.495 / 0.495 / 0.991 / 0.999 / 0.991 |
+  | `div_cancel` | bc − ad nearly cancels | 0.5 | 0.479 / 0.479 / 0.946 / 0.906 / 0.946 |
+  | `div_exact` | exact quotients | 0 | 0 / 0 / 0 / 0 / 0 |
+  | `norm_gen` | parts U(−10,10) | 0.496 | 0.471 / 0.471 / 0.98 / 0.984 / 0.98 |
+  | `norm_wide` | parts ±2^[−140000,140000] | 0.483 (3 overflowed) | 0.496 / 0.496 / 0.911 / 0.987 / 0.911 |
+  | `abs_gen` | parts U(−10,10) | 0.488 | 0.46 / 0.46 / 0.956 / 0.965 / 0.956 |
+  | `abs_wide` | parts ±2^[−5000,5000] | 8.23e-142 | 1.88e-79 / 1.88e-79 / 1.88e-79 / 1 / 1.88e-79 |
+  | `abs_exact` | exact |z| (Pythagorean) | 0 | 0 / 0 / 0 / 0 / 0 |
+  | `arg_gen` | parts U(−10,10) | 0.498 | 0.422 / 0.422 / 0.929 / 0.929 / 0.988 |
+  | `sqrt_gen` | parts U(−10,10) | 0.499 | 0.498 / 0.498 / 0.996 / 0.97 / 0.996 |
+  | `sqrt_wide` | parts ±2^[−5000,5000] | 0.497 | 0.441 / 0.441 / 0.938 / 0.988 / 0.968 |
+  | `sqrt_exact` | exact roots | 0 | 0 / 0 / 0 / 0 / 0 |
+  | `sqrt_cut` | x ∈ (−10,−0.1), |y| ∈ 2^[−3000,−240] | 0.489 | 0.486 / 0.486 / 0.962 / 0.997 / 0.962 |
+  | `exp_gen` | parts U(−10,10) | 0.496 | 0.498 / 0.498 / 0.986 / 0.986 / 0.961 |
+  | `exp_small` | parts ±2^[−3000,−1] | 0.34 | 0.377 / 0.377 / 1 / 1 / 1 |
+  | `exp_big` | x ∈ (−180000,180000), y U(−10,10) | 0.49 | 0.494 / 0.494 / 0.974 / 0.974 / 0.925 |
+  | `exp_ybig` | x ∈ (−1,1), y ±2^[10,1000] | 0.498 | 0.496 / 0.496 / 1 / 0.938 / 1 |
+  | `log_gen` | parts U(−10,10) | 0.484 | 0.494 / 0.494 / 0.996 / 0.974 / 0.996 |
+  | `log_unit` | |z| = 1 + O(2^-30…2^-400) | 0.493 | 0.498 / 0.498 / 0.992 / 0.989 / 0.992 |
+  | `log_wide` | parts ±2^[−200000,200000] | 0.495 | 0.495 / 0.495 / 0.986 / 0.986 / 0.798 |
+  | `log_cut` | x ∈ (−10,−0.1), |y| ∈ 2^[−3000,−240] | 0.483 | 0.486 / 0.486 / 0.847 / 0.989 / 0.847 |
+  | `log10_gen` | parts U(−10,10) | 0.471 | 0.498 / 0.498 / 0.985 / 0.919 / 0.993 |
+  | `log10_unit` | |z| near 1 | 0.496 | 0.455 / 0.455 / 0.986 / 0.986 / 0.934 |
+  | `pow_gen` | z U(−10,10), w U(−4,4) | 0.476 | 0.481 / 0.481 / 0.997 / 0.997 / 0.969 |
+  | `pow_int` | z U(−3,3), integer w ∈ [−64,64] | 0.497 | 0.494 / 0.494 / 1 / 1 / 0.989 |
+  | `pow_intbig` | |z| near 1, integer |w| ∈ [65,3000] | 0.487 | 0.5 / 0.5 / 0.983 / 0.998 / 0.983 |
+  | `pow_real` | pow(z, real w), U(−10,10) | 0.498 | 0.464 / 0.464 / 0.985 / 0.985 / 0.988 |
+  | `pow_wide` | z parts ±2^[−1000,1000], w U(−3,3) | 0.5 | 0.499 / 0.499 / 0.989 / 0.947 / 0.998 |
+  | `sin_gen` | parts U(−10,10) | 0.496 | 0.478 / 0.478 / 0.983 / 0.983 / 0.961 |
+  | `sin_small` | parts ±2^[−3000,−1] | 0.472 | 0.207 / 0.207 / 1 / 1 / 1 |
+  | `sin_bigre` | x ±2^[0,1000], y U(−1,1) | 0.496 | 0.495 / 0.495 / 0.976 / 0.976 / 0.976 |
+  | `cos_gen` | parts U(−10,10) | 0.478 | 0.489 / 0.489 / 0.98 / 0.98 / 0.936 |
+  | `cos_small` | parts ±2^[−3000,−1] | 0.497 | 0.479 / 0.479 / 1 / 1 / 1 |
+  | `cos_bigre` | x ±2^[0,1000], y U(−1,1) | 0.467 | 0.488 / 0.488 / 0.978 / 0.992 / 0.971 |
+  | `tan_gen` | parts U(−10,10) | 0.484 | 0.453 / 0.453 / 0.96 / 0.967 / 0.96 |
+  | `tan_small` | parts ±2^[−3000,−1] | 0.17 | 0.472 / 0.472 / 1 / 1 / 1 |
+  | `tan_bigim` | x U(−10,10), y U(−3000,3000) | 0.494 | 0.487 / 0.487 / 1 / 1 / 1 |
+  | `sinh_gen` | parts U(−10,10) | 0.496 | 0.491 / 0.491 / 0.966 / 0.97 / 0.983 |
+  | `sinh_big` | x ∈ (−180000,180000), y U(−10,10) | 0.496 | 0.48 / 0.48 / 0.985 / 0.988 / 0.997 |
+  | `cosh_gen` | parts U(−10,10) | 0.498 | 0.496 / 0.496 / 0.956 / 0.972 / 0.995 |
+  | `cosh_small` | parts ±2^[−3000,−1] | 0.486 | 0.489 / 0.489 / 1 / 1 / 1 |
+  | `cosh_big` | x ∈ (−180000,180000), y U(−10,10) | 0.486 | 0.486 / 0.486 / 0.989 / 0.998 / 0.989 |
+  | `tanh_gen` | parts U(−10,10) | 0.499 | 0.499 / 0.499 / 0.976 / 0.931 / 0.976 |
+  | `tanh_big` | x ±2^[0,12], y U(−10,10) | 0.499 | 0.483 / 0.483 / 1 / 1 / 1 |
+  | `asin_gen` | parts U(−10,10) | 0.495 | 0.496 / 0.496 / 0.937 / 0.996 / 0.976 |
+  | `asin_branch` | 1 + small | 0.5 | 0.494 / 0.494 / 0.977 / 0.986 / 0.959 |
+  | `asin_cut` | x ∈ (1.01,10), |y| ∈ 2^[−3000,−240] | 0.484 | 0.475 / 0.475 / 0.948 / 0.901 / 0.948 |
+  | `asin_wide` | parts ±2^[−100000,100000] | 0.495 | 0.493 / 0.493 / 0.938 / 1 / 1 |
+  | `acos_gen` | parts U(−10,10) | 0.497 | 0.494 / 0.494 / 0.887 / 0.936 / 0.881 |
+  | `acos_branch` | −1 + small | 0.496 | 0.462 / 0.462 / 0.979 / 0.979 / 0.972 |
+  | `acos_cut` | x ∈ (−10,−1.01), |y| ∈ 2^[−3000,−240] | 0.492 | 0.497 / 0.497 / 0.985 / 0.872 / 0.985 |
+  | `atan_gen` | parts U(−10,10) | 0.495 | 0.475 / 0.475 / 0.982 / 0.985 / 0.982 |
+  | `atan_branch` | i + small | 0.496 | 0.483 / 0.483 / 0.989 / 0.914 / 0.989 |
+  | `atan_wide` | parts ±2^[−100000,100000] | 0.474 | 0.485 / 0.485 / 1 / 1 / 1 |
+  | `asinh_gen` | parts U(−10,10) | 0.497 | 0.485 / 0.485 / 0.981 / 0.981 / 0.986 |
+  | `asinh_branch` | −i + small | 0.493 | 0.484 / 0.484 / 0.991 / 0.969 / 0.991 |
+  | `acosh_gen` | parts U(−10,10) | 0.487 | 0.483 / 0.483 / 0.996 / 0.993 / 0.996 |
+  | `acosh_branch` | 1 + small | 0.493 | 0.496 / 0.496 / 0.973 / 0.958 / 0.977 |
+  | `acosh_cut` | x ∈ (−10,0.99), |y| ∈ 2^[−3000,−240] | 0.499 | 0.497 / 0.497 / 0.961 / 0.992 / 0.961 |
+  | `atanh_gen` | parts U(−10,10) | 0.497 | 0.484 / 0.484 / 0.97 / 0.994 / 0.97 |
+  | `atanh_branch` | 1 + small | 0.5 | 0.5 / 0.5 / 0.992 / 0.99 / 0.992 |
+  | `atanh_cut` | x ∈ (1.01,10), |y| ∈ 2^[−3000,−240] | 0.499 | 0.49 / 0.49 / 0.972 / 0.984 / 0.972 |
+  | `polar_gen` | ρ 2^[−1000,1000], θ U(−10,10) | 0.489 | 0.495 / 0.495 / 0.936 / 0.936 / 0.918 |
+  | `polar_bigth` | ρ ∈ (0.5,2), θ ±2^[0,2000] | 0.478 | 0.487 / 0.487 / 1 / 0.973 / 1 |
+
+### Cost (4.25.0, from CHANGELOG.md)
+`base256_bench 1` at b66cfed, g++-14 14.2.0 `-O3 -DNDEBUG -std=c++23`, shared 8-core box pinned with `taskset -c 5`, ≥ 1 s per item over 64 arguments, median of 3 runs; ns/call, parts in [−10, 10]:
+
+  | item | ns/call | item | ns/call |
+  |---|---|---|---|
+  | `cx mul` | 683 | `cx sin` | 120,831 |
+  | `cx div` | 2,161 | `cx tan` | 122,652 |
+  | `cx abs` | 9,300 | `cx asin` | 363,738 |
+  | `cx sqrt` | 19,162 | `cx atanh` | 304,273 |
+  | `cx exp` | 85,013 | `cx pow` (z^w) | 428,686 |
+  | `cx log` | 69,001 | `cx pow(z,5)` | 2,741 |
+
+Against the real functions in the same runs: `exp` 6.0×, `log` 8.7×, `sin` 6.9×, `tan` 6.5×, `asin` 23.6×, `atanh` 20.0×, `pow` 19.2×. With parts x·2^200000 and y·2^-200000 ("(gap)" items), `cx mul` took 49.1 µs, `cx div` 417 µs, `cx abs` 99.4 µs and `cx sqrt` 37.2 µs.
+
+**Fixed in 4.25.0 (cb33f18):** the real functions `sin`, `atan`, `asinh`, `tanh`, `atan2`, `exp`, `exp2`, `expm1` and `erfc` misrounded in the directed modes for |x| < 2^-237. When the first Taylor correction was more than ~600 bits below the leading term, the double-float256 sum dropped it, and the tail passed to the rounding had the wrong sign. Round to nearest was not affected. Now only the correction's sign is passed when it is below the dd precision. The complex unit tests found it (`log(1 + i·2^-2000)` takes its imaginary part from `atan2`). A new `test_math_flags` block (15 functions, t = ±1.5·2^e for e ∈ {−240, −300, −2000, −100000}, all 5 modes, value and flags) had 90 failures before the fix and 0 after (passed=1121, failed=0).
 
 ## Special-function accuracy (from README)
 
