@@ -22,8 +22,8 @@ include/base256/
   detail/two_over_pi.hpp 2/pi bits for Payne-Hanek reduction
 examples/   basic.cpp, high_precision.cpp
 tests/      unit tests, MPFR differential/ulp tests, fast-path comparison
-bench/      bench.cpp (base256_bench micro-benchmark)
-tools/      gen_tables.c, sf_eval.cpp, sf_check.py / sf_refgen.py (mpmath reference), cx_eval.cpp / cx_check.py (GNU MPC reference, 4.25.0), compile_time.py
+bench/      bench.cpp (base256_bench micro-benchmark), chain.cpp (dependent-chain latency, 4.26.0)
+tools/      gen_tables.c, sf_eval.cpp, sf_check.py / sf_refgen.py (mpmath reference), cx_eval.cpp / cx_check.py (GNU MPC reference, 4.25.0), compile_time.py, mode_digest.sh / mode_digest.cpp (default path vs an old revision, 4.26.0)
 ```
 
 ## Representation
@@ -34,5 +34,6 @@ tools/      gen_tables.c, sf_eval.cpp, sf_check.py / sf_refgen.py (mpmath refere
 2. **Elementary & special functions** evaluate in double-float256 (`detail/dd.hpp`, under `fenv::scoped_default_env`) using precomputed tables, then round once to float256 in the caller's mode, raising IEEE flags.
 3. **Trig reduction**: Cody–Waite below 2^100, Payne–Hanek above.
 4. **Decimal I/O** uses `detail/bigint.hpp`; output is shortest round-trip or exact/correctly rounded at a given precision.
+5. **Per-call rounding (4.26.0).** The arithmetic kernels (`add_sub_m`, `mul_m`, `div_m`, `fma_m`, `sqrt_m`, packing and narrowing) are templates on the mode source: `round_mode` for the per-call forms, which are `constexpr` and never read or write the thread mode, and `detail::dyn_mode` for the operators, which reads `current_mode()` at the same rounding point as 4.25.0, so the default path is bit-identical. The other per-call forms (functions, text conversions, complex `*`, `/` and functions) run the existing code under `detail::with_round(m, f)`, an RAII guard that sets the thread mode for the call and restores it on return or throw. `BASE256_KERNEL_INLINE` (`[[gnu::always_inline]]`, GCC only) keeps g++ inlining the kernels as it did the old `add_sub`; Clang inlines without it and is slower with it.
 
 TODO: per-module internal design details beyond header comments.

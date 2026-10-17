@@ -18,7 +18,7 @@ cmake -B build -S Base256_GrokBot
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
-ctest tests: `float256`, `extra_math`, `fenv`, `math_flags`, `fastpath`, `format`, `special_math`, `macros`, `complex` (4.25.0, `tests/test_complex.cpp`, 1235 checks).
+ctest tests: `float256`, `extra_math`, `fenv`, `math_flags`, `fastpath`, `format`, `special_math`, `macros`, `complex` (4.25.0, `tests/test_complex.cpp`, 1235 checks), `percall` (4.26.0, `tests/test_percall.cpp`: every per-call overload against the global path in all 5 modes, bits and flags, with the thread mode set to a decoy; 2,533,361 checks by default), and with MPFR `mpfr_diff_percall` (seed 54321) and `mpfr_ulp_percall` (seed 778, strict, all modes).
 
 ## CMake options
 | Option | Default | Meaning |
@@ -115,3 +115,19 @@ This corrects the 4.25.0 warning above: code that doesn't include `complex.hpp` 
     | complex `complex` | 6.163 → 6.175 (+0.2 %) | 5.701 → 5.721 (+0.3 %) |
 
     Header bytes: core 797,147 → 812,822 (+2.0 %), complex 78,679 → 78,679.
+
+### Compile time in 4.26.0 (from CHANGELOG.md)
+The per-call overloads, measured against 4.25.0 and against each group's baseline (`core` 4.23.0, `complex` 4.25.0; see above).
+
+- **Compile time (4.26.0).** The per-call overloads add 20,592 bytes to the core headers (812,822 → 833,414, +2.5 %) and 5,639 to the complex group (78,679 → 84,318, +7.2 %). CI run 38982941051 (workflow_dispatch on e5369c1, whose headers equal 4.26.0, `compile_refs=98a3143`; compiler CPU s, mean of 5, 4.25.0 → 4.26.0):
+
+  | TU | g++-14 | clang++-19 |
+  |---|---|---|
+  | core `include_only` | 1.277 → 1.303 (+2.0 %) | 1.795 → 1.840 (+2.5 %) |
+  | core `arith` | 1.550 → 1.560 (+0.6 %) | 1.751 → 1.779 (+1.6 %) |
+  | core `math` | 3.294 → 3.310 (+0.5 %) | 2.970 → 2.984 (+0.5 %) |
+  | core `special` | 6.296 → 6.448 (+2.4 %) | 5.457 → 5.468 (+0.2 %) |
+  | core `igamma` | 3.548 → 3.570 (+0.6 %) | 3.197 → 3.253 (+1.8 %) |
+  | complex `complex` | 6.152 → 6.206 (+0.9 %) | 5.705 → 5.766 (+1.1 %) |
+
+  Against the group baselines in the same run, 0 warnings: core vs ad368d3 (4.23.0) +1.1 % to +7.3 % per TU (largest g++-14 `special` 6.008 → 6.448), header bytes 797,147 → 833,414 (+4.5 %); complex vs 98a3143 as above. The push runs 38980718638 (e5369c1) and 38983733663 (79870bb) also report 0 warnings.

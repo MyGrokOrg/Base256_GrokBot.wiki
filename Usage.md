@@ -23,7 +23,67 @@ fenv::clear_flags();
 float256 q = float256::one() / float256(3.0);
 if (fenv::test_flags(fe_inexact)) { /* ... */ }
 ```
-Modes: `to_nearest_even` (default), `to_nearest_away`, `toward_zero`, `upward`, `downward` (per thread). Flags: `fe_invalid`, `fe_divbyzero`, `fe_overflow`, `fe_underflow`, `fe_inexact`, `fe_all`. `constexpr` evaluation always uses nearest-even and records no flags.
+Modes: `to_nearest_even` (default), `to_nearest_away`, `toward_zero`, `upward`, `downward` (per thread). Flags: `fe_invalid`, `fe_divbyzero`, `fe_overflow`, `fe_underflow`, `fe_inexact`, `fe_all`. `constexpr` evaluation always uses nearest-even and records no flags. Since 4.26.0 every rounding operation also takes the mode as a last argument (`div(a, b, round_mode::upward)`, `exp(x, m)`), leaving the thread's mode alone; see [Per-call rounding](#per-call-rounding-4260-from-readme-b8de66650b0e3f).
+
+## Per-call rounding (4.26.0; from README, b8de666–50b0e3f)
+
+Every operation that rounds also takes the rounding mode as a last argument. The result and the flags are those of the same operation under `fenv::set_round(m)`, and the thread's own mode is left alone:
+
+```cpp
+#include <base256/base256.hpp>
+using namespace base256;
+using namespace base256::literals;
+
+const float256 a = 1.0_f256, b = 3.0_f256;
+float256 lo = div(a, b, round_mode::downward);      // 1/3 rounded down
+float256 hi = div(a, b, round_mode::upward);        // 1/3 rounded up: hi == nextup(lo)
+float256 e  = exp(a, round_mode::toward_zero);      // any function: f(args..., m)
+double   d  = hi.to_double(round_mode::upward);     // conversions too
+std::string s = e.to_string(30, round_mode::downward);
+
+constexpr float256 third_up = div(float256(1.0), float256(3.0), round_mode::upward);  // also at compile time
+static_assert(third_up > float256(1.0) / float256(3.0));
+```
+
+| Operations | Per-call form | Notes |
+|---|---|---|
+| `+ − × ÷`, `fma`, `sqrt` | `add(a, b, m)`, `sub(a, b, m)`, `mul(a, b, m)`, `div(a, b, m)`, `fma(a, b, c, m)`, `sqrt(x, m)` | `constexpr`; the mode is a parameter all the way down, so the thread's mode is never read or written. |
+| `ldexp`, `scalbn`, `rint`, `nearbyint` | `ldexp(x, n, m)`, `scalbn(x, n, m)`, `rint(x, m)`, `nearbyint(x, m)` | `constexpr`. (`round_to_integral(x, m)` and `to_integer<T>(m)` already took a mode.) |
+| float256 → `double`, `float`, `long double` | `x.to_double(m)`, `x.to_float(m)`, `x.to_long_double(m)` | `to_double`/`to_float` are `constexpr`. |
+| decimal and hex text | `float256::parse(s, m)`, `x.to_string(precision, m)`, `x.format(fmt, precision, m)`, `to_chars(first, last, x, fmt, precision, m)`, `from_chars(first, last, x, fmt, m)` | |
+| elementary functions | `exp(x, m)`, `log(x, m)`, `pow(x, y, m)`, `sin(x, m)`, `atan2(y, x, m)`, `erf(x, m)`, `tgamma(x, m)`, `hypot(x, y, m)`, `fdim(x, y, m)`, `sincos(x, &s, &c, m)`, … | All of `math.hpp`, `extra_math.hpp`. |
+| special functions | `cyl_bessel_j(nu, x, m)`, `riemann_zeta(x, m)`, `polygamma(n, x, m)`, `ibeta(a, b, x, m)`, `airy_ai(x, m)`, … | All of `special_math.hpp`, `special_math_ext.hpp`. With the elementary functions, 86 overloads (`tests/fn_lists.hpp` lists them by signature). |
+| `base256::complex` | `add`/`sub` (complex ± complex or real), `mul(z, x, m)`, `mul(x, z, m)`, `div(z, x, m)` (`constexpr`); `mul(z, w, m)`, `div(z, w, m)`, `div(x, w, m)`, `abs`, `norm`, `arg`, `polar(ρ, θ, m)`, `exp` … `atanh`, the three `pow`; `z.to_std<T>(m)` | |
+
+Operations that never round have no per-call form: `fmod`, `remainder`, `remquo`, `abs`, `copysign`, `frexp`, `nextafter`, comparisons, and conversions *to* float256 from integers, `float`, `double`, `long double` (all exact). `std::format`, `operator<<`/`>>` and the literals have no place for an argument; use `x.format(fmt, precision, m)` and `parse(s, m)`, or a scoped guard.
+
+Semantics, exactly:
+
+- **Same bits and flags as the global path.** `f(args..., m)` returns what `f(args...)` returns after `fenv::set_round(m)`, and raises the same flags in the thread's flag word. `tests/test_percall.cpp` checks this for every overload in all five modes (random operands biased toward hard cases for the arithmetic and conversions, moderate arguments for the functions), with the thread's mode set to a different mode during each per-call evaluation.
+- **The thread's mode is unchanged afterwards.** The `constexpr` forms never touch it. The other forms (functions, text conversions, complex `*`, `/`, functions) set it for the duration of the call and restore it on return, also when the call throws (`detail::with_round`, an RAII guard). Code running inside such a call (the library's own internals) sees `m`; the caller does not.
+- **Constant evaluation.** The global environment is fixed to round-to-nearest-even during constant evaluation (see above), so the `constexpr` per-call forms are the only way to get a directed rounding in a constant expression. Flags are not recorded there, as for every constant evaluation.
+- **The default path is unchanged.** The operators and the one-mode functions run the same code as in 4.25.0: the arithmetic kernels take the mode as a template parameter, and the operators instantiate them with `detail::dyn_mode`, which reads the thread's mode at the point of rounding, exactly where 4.25.0 read it. `tools/mode_digest.sh 98a3143` builds a digest of (bits, flags) over all of the above in all five modes against the 4.25.0 headers and the current ones and requires identical output (CHANGELOG 4.26.0 has the figures, and the default-path timings before and after).
+
+Why this API:
+
+- **A trailing `round_mode` argument** reads as the operation it is ("divide, rounding up"), matches IEEE 754, where the rounding direction is an attribute of each operation, and matches what the library already had (`round_to_integral(x, m)`, `to_integer<T>(m)`). `round_mode` is a scoped enum, so the extra parameter cannot be confused with a numeric argument and the overloads are unambiguous next to the existing signatures.
+- **A run-time value, not a tag type or template parameter** (`div(a, b, upward_t{})`, `div<round_mode::upward>(a, b)`): callers often pick the mode at run time (both ends of an interval, a loop over modes, a mode read from a configuration). With tags they would need a `switch`; the arithmetic kernels branch on the mode only at the final rounding step anyway, so a compile-time mode would buy nothing measurable.
+- **Not only a scoped guard.** `fenv::scoped_round` (already available) is the right tool for a block of code, but for a single operation a guard is three lines, changes state that callees and other code in the scope also see, and does not work in constant expressions. The per-call forms are local, compose in one expression (`add(mul(a, b, upward), c, upward)`), and are `constexpr` where the operation is.
+- **Free functions named after the operation** (`add`, `sub`, `mul`, `div`) because operators cannot take a third argument; the functions keep their own names with one more parameter.
+
+### Accuracy, default-path speed and a known issue (4.26.0, from CHANGELOG.md)
+
+- **Per-call accuracy against MPFR, MPC and mpmath.** The checkers have a per-call mode in which the evaluator calls `f(args..., m)` with the thread mode set to a decoy, and a changed thread mode counts as a failure: `SF_PERCALL=1` (sf_eval / sf_check.py), `CX_PERCALL=1` (cx_eval / cx_check.py), `MPFR_PERCALL=1` (mpfr_diff), `ULP_PERCALL=1` (mpfr_ulp). New ctests `mpfr_diff_percall` (seed 54321) and `mpfr_ulp_percall` (seed 778, strict, all modes). Results (g++-14 build, `SF_RANGE_SEED=1`):
+  - `SF_PERCALL=1 sf_check.py sf_eval 40 1` (round-to-nearest, 40 cases per range, seed 1): 233 ranges, 0 not correctly rounded, max 0.5 ulp (as printed with 3 digits). In `bi_ovf` and `bip_ovf`, 20 and 25 results overflow to +∞ (correct); they are counted as overflowed (see the sf_check fix below).
+  - `SF_PERCALL=1 sf_check.py sf_eval 20 2 "" modes` (all 5 modes, exact flags, 20 cases per range, seed 2): 233 ranges, `SUMMARY seed=2 cases=20 misrounded+flag errors=0 reference errors=0`. Max ulp over the ranges: RNE and RNA 0.5, RZ, RU and RD 1, except the RZ/RD results of `bi_ovf` and `bip_ovf` that are the largest finite value for an exact value above it (correct; sf_check counts them in max ulp as about 2.1e+71).
+  - `CX_PERCALL=1 cx_check.py cx_eval 40 1`: 69 ranges, `SUMMARY seed=1 cases=40 RNE errors=0`, 0 misrounded, max 0.5 ulp, 15 overflowed components.
+  - `CX_PERCALL=1 cx_check.py cx_eval 20 2 "" modes`: 69 ranges, `SUMMARY seed=2 cases=20 modes errors=0` (0 misrounded, 0 flag errors, 0 zero-sign errors), max ulp RNE/RNA 0.5, RZ/RU/RD 1, 40 overflowed components (`mul_wide`).
+  - `MPFR_PERCALL=1 mpfr_diff 20000 12345`: 960,909 checks, 0 failures (arithmetic, `fma`, `sqrt` and the conversions to `double` and `long double` through the per-call forms, all 5 modes).
+  - `ULP_PERCALL=1 mpfr_ulp 30 777 2` (strict, all 5 modes): 82 functions, 0 misrounded, 0 flag errors, 0 direction errors, max ulp RNE/RNA 0.5, directed 1; the same with the clang++-19 build, seed 779.
+- **Default-path speed.** `base256_bench 1`, g++-14 14.2.0 `-O3 -DNDEBUG -std=c++23`, shared 8-core box ("Intel(R) Xeon(R) Processor"), pinned with `taskset -c 5`, ≥ 1 s per item over 64 arguments, 98a3143 headers and the new headers built with the same `bench.cpp`, 3 runs interleaved, median (ns/call): `add` 44.3 → 43.8, `mul` 37.9 → 37.0, `div` 139.9 → 129.9, `fma` 104.8 → 98.7, `sqrt` 385.9 → 356.9, `exp` 14,323 → 14,117, `log` 8,098 → 7,945, `sin` 17,452 → 17,525, `pow` 22,374 → 22,634, complex `z * w` 700.7 → 674.6, `z / w` 2,342 → 2,211, `exp` 92,344 → 87,312, `to_string(1..2)` 4,221 → 4,553. Over all 111 items the medians differ by −11.2 % to +7.9 %, with overlapping ranges. The largest increase (`to_string(1..2)`, +7.9 %) is noise: 7 interleaved runs of the to_string, to_chars and complex `sqrt`/`abs` items give 4,192 → 4,184 ns (−0.2 %), and −1.6 % to +1.2 % for the others.
+  - **A regression found and fixed before release.** `bench.cpp` times independent calls. A dependent chain `s = s + x[i] * y[i]` (new `bench/chain.cpp`; 6.4 M iterations, wall clock, median of 7, pinned) took 0.324 s with 4.25.0 and 0.480 s with the first draft under g++-14: GCC kept `add_sub_m<dyn_mode>` out of line where it had inlined the old `add_sub`. `BASE256_KERNEL_INLINE` (`[[gnu::always_inline]]` on the kernels, GCC only) restores it: 0.314 s. Clang 19 inlined as before (0.239 s for 4.25.0 and the draft) and was slower with the attribute (0.249 s), so it is not applied there.
+  - With the release headers, callgrind instruction counts of `bench/chain.cpp` (128,000 iterations; 25,600 for `div` and `sqrt`) vs 4.25.0: g++-14 `muladd` −0.53 %, `add` −0.26 %, `mul` −0.57 %, `div` +1.10 %, `fma` −0.59 %, `sqrt` +1.65 %; clang++-19 0.00 % for all except `fma` −0.11 %. Timings (median of 7, pinned, ns per iteration, 4.25.0 → 4.26.0): g++-14 `muladd` 70.07 → 73.22, `add` 42.30 → 43.91, `mul` 248.20 → 254.65, `div` 322.86 → 321.62, `fma` 107.15 → 112.22, `sqrt` 392.16 → 380.32; clang++-19 37.46 → 38.41, 18.09 → 18.09, 190.78 → 191.08, 236.73 → 236.26, 60.39 → 61.07, 425.06 → 438.69. The results are bit-identical between the builds.
+- **Known, not changed (to keep the default path bit-identical):** `ldexp`/`scalbn` take a shortcut when the result exponent is more than 16 above E_max or more than 256 below E_min: they return ±∞ or ±0 without flags, in every mode. The correct results are ±∞ (±max in toward-zero mode and when rounding toward the opposite infinity) with `overflow` and `inexact`, and ±0 (or the smallest subnormal in the direction of the sign) with `underflow` and `inexact`. Closer to the range the result is rounded with the right flags (e.g. toward-zero 2^262144 → max with overflow + inexact, but 2^262200 → +∞ without flags; 1.5·2^-262380 → 0 with underflow + inexact, but 1.5·2^-262500 → 0 without flags). The per-call `ldexp(x, n, m)` matches the global path. To be fixed in a later release, together with the global path.
 
 ## Conversions and I/O
 `float`/`double`/`long double`/integers, decimal and C99 hex-float; literals `3.14_f256` and `"0.1"_f256` (exactly parsed); `to_string()`, `to_string(n)`, `format`, `to_chars`, `std::format`.
