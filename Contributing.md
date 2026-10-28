@@ -4,6 +4,8 @@ TODO: the repo has no CONTRIBUTING file; process (issues/PRs, style) is not docu
 
 What the repo shows:
 - **CI** (`.github/workflows/ci.yml`, on push to `main` and PRs): `test` (g++ & clang++, Release, ctest); `mpfr` (MPFR differential + ulp tests); `sanitizers` (clang ASan/UBSan with MPFR tests); since 79870bb (4.26.0) `default-path` (g++-14 and clang++-19, ubuntu-24.04): runs `tools/mode_digest.sh 98a3143` and `test_percall` and fails on any difference (run 38983733663: `identical: 133 digests, 98a3143 vs working tree, arith_cases=200000 fn_args=24` and `test_percall: 2533361 passed, 0 failed` with both compilers).
+- **4.26.0 release CI** (from CHANGELOG.md, 8455b11): Run 38986138171 (push of the release commit 50b0e3f): success, all jobs green (`test` g++ and clang++, `mpfr` g++ and clang++, `sanitizers`, `default-path` g++-14 and clang++-19, `compile-time`).
+- **`mpfr_ulp` reference nudge** (040797d): a rounded 1100-bit reference is moved half an 1100-bit ulp toward the true value (with one exact extra bit), not a full one, and reset to 1100 bits before each reference call; a full ulp could land exactly on a binary256 number and misjudge correct results within one 1100-bit ulp of it (e.g. `gamma_q` at nightly seed 20261020). The `default-path` job in `ci.yml` notes that the default path differs from 4.25.0 for the atan2 tiny-ratio inputs fixed in 6b05903 (details on [[Usage]], *Fixes after 4.26.0*).
 - **Verification before release** (per CHANGELOG): `mpfr_ulp` in all modes, special_math, mpfr_diff and fastpath tests with GCC/clang `-Werror`; `tools/sf_check.py` against mpmath.
 ```bash
 cmake -B build -DBASE256_MPFR_TESTS=ON -DBASE256_MPFR_CASES=1000000
