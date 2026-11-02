@@ -14,7 +14,7 @@ include/base256/
   special_math_ext.hpp  rest of C++17 special math (orthogonal polynomials, expint) + extras: Si/Ci/Shi/Chi, li,
                         digamma/polygamma, lbeta, gamma ratios, Airy, Lambert W, erf_inv, Dawson, Fresnel,
                         dilog, polylog, dirichlet_eta, bernoulli_b2n
-  detail/uint.hpp       256/512-bit unsigned integers (little-endian 64-bit limbs; __int128 fast path on GCC/Clang)
+  detail/uint.hpp       256/512-bit unsigned integers (little-endian 64-bit limbs; __int128 fast path on GCC/Clang; without it — MSVC, clang-cl, -DBASE256_NO_INT128 — 64-bit words, with _umul128/__umulh/_udiv128 at run time on MSVC)
   detail/bigint.hpp     arbitrary-precision uint for decimal <-> binary conversion (runtime only)
   detail/cx_engine.hpp  complex engine (4.25.0): exact BigInt arithmetic, Ziv loop with exact boundary oracles, exact-lead tiny-argument series
   detail/dd.hpp         double-float256 ("dd", ~474 bits) internal arithmetic
